@@ -88,12 +88,12 @@ def _profile_csv_chunked(source, top_n, path):
     """Profile a file path in chunks instead of loading it whole.
 
     Accumulates per-column value counts, null counts, and one hash per
-    distinct row, then rebuilds each column's stats from those counts
-    through the same _profile_column() as the in-memory path — so a
-    chunked profile matches a full-file one. Peak memory is one chunk
-    plus the counters, not the whole file. The trade-off is the
-    counters: a column where nearly every value is different (like an
-    ID column) still keeps one entry per distinct value.
+    distinct row, then derives each column's stats straight from those
+    counters — the counters are the only thing held, a full column is
+    never rebuilt, so peak memory is one chunk plus the counters, not
+    the whole file. The trade-off is the counters: a column where
+    nearly every value is different (like an ID column) still keeps
+    one entry per distinct value.
     """
     sep = _sniff_sep(source)
     kwargs = {"chunksize": CHUNK_ROWS}
@@ -138,16 +138,10 @@ def _profile_csv_chunked(source, top_n, path):
             "columns": [_profile_column(df[col], top_n) for col in df.columns],
         }
 
-    profiled = []
-    for col in columns:
-        # rebuild one column from its value counts — the nulls were
-        # counted separately, so fix up null_pct afterwards
-        values = []
-        for value, count in counts[col].items():
-            values.extend([value] * count)
-        column = _profile_column(pd.Series(values, name=col), top_n)
-        column["null_pct"] = round(nulls[col] / n_rows * 100, 2)
-        profiled.append(column)
+    profiled = [
+        _profile_column_from_counts(counts[col], nulls[col], n_rows, top_n, col)
+        for col in columns
+    ]
 
     return {
         "path": path if path is not None else str(source),
@@ -166,6 +160,93 @@ def _profile_column(series, top_n):
         "n_unique": int(series.nunique(dropna=True)),
         "top_values": _top_values(series, top_n),
         "outliers": _outlier_summary(series),
+    }
+
+
+def _profile_column_from_counts(counts, null_count, n_rows, top_n, name):
+    """Same dict as _profile_column(), derived from a value Counter.
+
+    The chunked path accumulates counts instead of holding the column,
+    so every stat has to come from those counts: type from the distinct
+    values only, top values from Counter.most_common (ties in first-seen
+    order, same as value_counts), outliers from a weighted quantile.
+    """
+    n_unique = len(counts)
+    # pandas normalizes mixed int/float keys when building a Series: a
+    # chunk with no NaN reads age as int64 (25), the full file as
+    # float64 (25.0). The old rebuild got that coercion for free, and
+    # the in-memory path gets it from its own Series — apply it here to
+    # the distinct values only (cheap: n_unique entries, not n_rows).
+    # Type checks only need the distinct values, never the full column.
+    distinct = pd.Series(list(counts.keys()), name=name)
+    normed = Counter()
+    for key, value in zip(counts.keys(), distinct.tolist()):
+        normed[value] += counts[key]
+    counts = normed
+    inferred = infer_type(distinct)
+    top = None
+    if n_unique <= LOW_CARDINALITY_CUTOFF:
+        top = [(str(v), int(c)) for v, c in counts.most_common(top_n)]
+    return {
+        "name": name,
+        "inferred_type": inferred,
+        "null_pct": round(null_count / n_rows * 100, 2),
+        "n_unique": n_unique,
+        "top_values": top,
+        "outliers": (
+            _outlier_summary_from_counts(counts)
+            if inferred in ("int", "float")
+            else None
+        ),
+    }
+
+
+def _weighted_quantile(pairs, q):
+    """Quantile of a weighted multiset, pandas-linear style.
+
+    pairs is a sorted [(value, count), ...]. Position is q * (N - 1),
+    interpolated linearly between the bracketing values — the same
+    rule pandas' Series.quantile uses by default.
+    """
+    total = sum(c for _, c in pairs)
+    pos = q * (total - 1)
+    lo = int(pos)
+    frac = pos - lo
+
+    def _value_at(i):
+        seen = 0
+        for value, count in pairs:
+            seen += count
+            if i < seen:
+                return value
+        return pairs[-1][0]  # unreachable while i < total
+
+    v_lo = _value_at(lo)
+    if frac == 0 or lo + 1 >= total:
+        return float(v_lo)
+    return float(v_lo) + frac * (float(_value_at(lo + 1)) - float(v_lo))
+
+
+def _outlier_summary_from_counts(counts):
+    """IQR outlier count from a value Counter; same rule as _outlier_summary()."""
+    # values that parse as numbers sort numerically — a string column
+    # that inferred as int/float only ever holds numeric strings
+    pairs = sorted(counts.items(), key=lambda kv: float(kv[0]))
+    n = sum(c for _, c in pairs)
+    if n < 4:
+        return {"count": 0, "pct": 0.0, "bounds": None}  # not enough data for IQR
+
+    q1, q3 = _weighted_quantile(pairs, 0.25), _weighted_quantile(pairs, 0.75)
+    iqr = q3 - q1
+    if iqr == 0:
+        return {"count": 0, "pct": 0.0, "bounds": None}
+
+    lower, upper = q1 - 1.5 * iqr, q3 + 1.5 * iqr
+    flagged = sum(c for v, c in pairs if float(v) < lower or float(v) > upper)
+    return {
+        "count": int(flagged),
+        "pct": round(float(flagged) / n * 100, 2),
+        "bounds": (round(float(lower), 4), round(float(upper), 4)),
     }
 
 

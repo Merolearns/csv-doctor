@@ -125,6 +125,22 @@ def test_chunked_matches_in_memory(sample_csv, monkeypatch):
     assert chunked == whole
 
 
+def test_chunked_high_cardinality_matches_in_memory(tmp_path, monkeypatch):
+    # an id-like column: many distinct values (so top_values is None),
+    # plus an outlier split across chunk boundaries — exercises the
+    # counter-derived stats the small sample never reaches
+    import profiler
+
+    path = tmp_path / "wide.csv"
+    rows = "\n".join(f"{i},{i * 10}" for i in range(50)) + "\n999999,9999990\n"
+    path.write_text("id,val\n" + rows)
+    monkeypatch.setattr(profiler, "CHUNK_ROWS", 2)
+    chunked = profile_csv(path)
+    df = pd.read_csv(path)
+    whole = profile_csv(df, path=str(path))
+    assert chunked == whole
+
+
 def test_chunked_semicolon_separated(tmp_path, monkeypatch):
     import profiler
 
