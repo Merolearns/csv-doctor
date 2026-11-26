@@ -153,10 +153,13 @@ def _profile_csv_chunked(source, top_n, path):
 
 
 def _profile_column(series, top_n):
+    # an empty column has no mean — isna().mean() is NaN, which used to
+    # surface in the report as "Null: nan%" for a header-only file
+    null_pct = 0.0 if len(series) == 0 else round(float(series.isna().mean()) * 100, 2)
     return {
         "name": series.name,
         "inferred_type": infer_type(series),
-        "null_pct": round(float(series.isna().mean()) * 100, 2),
+        "null_pct": null_pct,
         "n_unique": int(series.nunique(dropna=True)),
         "top_values": _top_values(series, top_n),
         "outliers": _outlier_summary(series),

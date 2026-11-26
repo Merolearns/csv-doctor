@@ -36,6 +36,16 @@ def test_null_pct(sample_csv):
     assert _col(profile_csv(sample_csv), "age")["null_pct"] == 40.0
 
 
+def test_header_only_csv_reports_zero_null_pct(tmp_path):
+    # a file with headers and no rows used to report "Null: nan%"
+    for col in profile_csv(pd.DataFrame(columns=["name", "age"]))["columns"]:
+        assert col["null_pct"] == 0.0
+    path = tmp_path / "empty.csv"
+    path.write_text("name,age\n")
+    for col in profile_csv(path)["columns"]:
+        assert col["null_pct"] == 0.0
+
+
 def test_inferred_types(sample_csv):
     got = {c["name"]: c["inferred_type"] for c in profile_csv(sample_csv)["columns"]}
     assert got == {
