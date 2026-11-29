@@ -71,6 +71,13 @@ def test_lower_dedupes_colliding_headers():
     assert list(out.columns) == ["name", "name_1", "name_2"]
 
 
+def test_lower_suffix_does_not_collide_with_real_header():
+    # "name_1" is a real header here, so the third column must skip past it.
+    df = pd.read_csv(io.StringIO("Name,name_1,NAME\nAlice,x,y\n"))
+    out = clean(df, {"lower": True})
+    assert list(out.columns) == ["name", "name_1", "name_2"]
+
+
 def test_dedupe(df):
     out = clean(df, {"dedupe": True})
     assert len(out) == 2

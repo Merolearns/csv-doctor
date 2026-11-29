@@ -54,15 +54,17 @@ def lowercase_columns(df):
     suffix so every column stays addressable — pandas allows duplicate
     labels, but they make df["name"] ambiguous.
     """
-    seen = {}
+    used = set()
     renamed = []
     for c in df.columns:
         name = str(c).strip().lower()
-        if name in seen:
-            seen[name] += 1
-            name = f"{name}_{seen[name]}"
-        else:
-            seen[name] = 0
+        base, n = name, 0
+        # Bump the suffix until the name is free — a suffixed name can
+        # itself collide with a real header (e.g. "Name,name_1,NAME").
+        while name in used:
+            n += 1
+            name = f"{base}_{n}"
+        used.add(name)
         renamed.append(name)
     df.columns = renamed
     return df
