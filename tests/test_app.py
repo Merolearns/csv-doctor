@@ -171,3 +171,28 @@ def test_profile_semicolon_upload_shows_two_columns(client):
     html = resp.get_data(as_text=True)
     assert "2 columns" in " ".join(html.split())
     assert "<th>name</th>" in html and "<th>age</th>" in html
+
+
+def test_report_download_filename_is_quoted(client):
+    # the report route built Content-Disposition by hand, so an upload
+    # named "report;final.csv" produced filename=report;final_... —
+    # the semicolon ends the filename parameter and the browser saves
+    # it as just "report". Non-ASCII names went out as raw UTF-8 in
+    # the header, which a real WSGI server can't even encode.
+    for upload_name, expected in [
+        ("report;final.csv", 'filename="report;final_clean_profile.md"'),
+        ("my data.csv", 'filename="my data_clean_profile.md"'),
+        ("数据.csv", "filename*=UTF-8''%E6%95%B0%E6%8D%AE_clean_profile.md"),
+    ]:
+        resp = client.post(
+            "/profile",
+            data={"csv": (io.BytesIO(b"a,b\n1,2\n"), upload_name)},
+            content_type="multipart/form-data",
+        )
+        assert resp.status_code == 200
+        match = re.search(r"/clean/([0-9a-f]+)", resp.get_data(as_text=True))
+        file_id = match.group(1)
+        assert client.post(f"/clean/{file_id}", data={"strip": "on"}).status_code == 200
+        resp = client.get(f"/report/{file_id}")
+        assert resp.status_code == 200
+        assert expected in resp.headers["Content-Disposition"]

@@ -12,7 +12,7 @@ import uuid
 from collections import OrderedDict
 
 import pandas as pd
-from flask import Flask, Response, abort, render_template, request, send_file
+from flask import Flask, abort, render_template, request, send_file
 
 from cleaner import clean
 from profiler import load_csv, profile_csv
@@ -222,12 +222,16 @@ def report(file_id):
     if entry["cleaned_profile"] is None:
         abort(404)
     base = entry["name"].rsplit(".", 1)[0]
-    return Response(
-        render_report(entry["cleaned_profile"]),
+    # send_file builds the Content-Disposition header properly (quoted,
+    # RFC 5987 for non-ASCII). Building it by hand put the upload's
+    # name in raw: "report;final.csv" truncated the filename at the
+    # semicolon, and a non-ASCII name made a header a real WSGI
+    # server can't encode.
+    return send_file(
+        io.BytesIO(render_report(entry["cleaned_profile"]).encode()),
         mimetype="text/markdown",
-        headers={
-            "Content-Disposition": f"attachment; filename={base}_clean_profile.md"
-        },
+        as_attachment=True,
+        download_name=f"{base}_clean_profile.md",
     )
 
 
