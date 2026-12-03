@@ -183,3 +183,20 @@ def test_chunked_empty_file_raises(tmp_path, monkeypatch):
     monkeypatch.setattr(profiler, "CHUNK_ROWS", 2)
     with pytest.raises(EmptyDataError):
         profile_csv(path)
+
+
+def test_chunked_mixed_type_column_matches_in_memory(tmp_path, monkeypatch):
+    # pandas infers dtypes per chunk: the all-numeric first chunk
+    # yields int 30, the chunk holding "unknown" yields str "30".
+    # Counted raw, the two never merged — duplicate_rows undercounted,
+    # n_unique inflated, and top_values listed ("30", 1) twice
+    import profiler
+
+    path = tmp_path / "mixed.csv"
+    path.write_text("age\n30\n25\n30\nunknown\n25\n")
+    monkeypatch.setattr(profiler, "CHUNK_ROWS", 2)
+    chunked = profile_csv(path)
+    whole = profile_csv(pd.read_csv(path), path=str(path))
+    assert chunked == whole
+    assert chunked["duplicate_rows"] == 2
+    assert chunked["columns"][0]["n_unique"] == 3

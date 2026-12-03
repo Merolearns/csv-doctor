@@ -9,6 +9,7 @@ import os
 import warnings
 from collections import Counter
 
+import numpy as np
 import pandas as pd
 
 # Columns with at most this many distinct values get a "top values" breakdown.
@@ -84,6 +85,43 @@ def _is_nan(value):
     return isinstance(value, float) and value != value
 
 
+def _canon(value):
+    """One key per logical value, whichever dtype a chunk inferred.
+
+    pandas infers dtypes per chunk: a column that is all numbers for
+    the first 100k rows reads as int64 there (30), but a later chunk
+    holding one text value reads as object ("30"). Used raw as
+    Counter/row keys, 30 and "30" never merge — split counts, an
+    inflated unique count, missed duplicates. Canonicalize at
+    accumulation time so chunked matches the in-memory profile.
+
+    Strings only convert when they round-trip ("30" -> 30, but
+    "030", "+30" and " 30" stay strings, as a whole-file object
+    column keeps them). Known residual: a mixed column holding both
+    "30" and "30.0" as text merges them numerically here, where a
+    whole-file object column would keep both strings.
+    """
+    if isinstance(value, (bool, np.bool_)):
+        return "True" if value else "False"
+    if isinstance(value, (int, np.integer)):
+        return int(value)
+    if isinstance(value, (float, np.floating)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            as_int = int(value)
+        except ValueError:
+            as_int = None
+        if as_int is not None and str(as_int) == value:
+            return as_int
+        try:
+            as_float = float(value)
+        except ValueError:
+            return value
+        return as_float if repr(as_float) == value else value
+    return value
+
+
 def _profile_csv_chunked(source, top_n, path):
     """Profile a file path in chunks instead of loading it whole.
 
@@ -113,7 +151,7 @@ def _profile_csv_chunked(source, top_n, path):
                 nulls[col] = 0
         n_rows += len(chunk)
         for row in chunk.itertuples(index=False, name=None):
-            key = tuple(_NAN if _is_nan(v) else v for v in row)
+            key = tuple(_NAN if _is_nan(v) else _canon(v) for v in row)
             if key in seen_rows:
                 duplicates += 1
             else:
@@ -122,7 +160,7 @@ def _profile_csv_chunked(source, top_n, path):
                 if _is_nan(value):
                     nulls[col] += 1
                 else:
-                    counts[col][value] += 1
+                    counts[col][_canon(value)] += 1
 
     if columns is None or n_rows == 0:
         # header-only file: no rows to accumulate from — profile the
