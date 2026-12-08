@@ -43,6 +43,14 @@ def test_fillna_non_numeric_stays_string(df):
     assert out["Age"].iloc[1] == "unknown"
 
 
+def test_fillna_nan_string_fills_as_text(df):
+    # float("nan") parses, but fillna(NaN) is a no-op — the literal
+    # string has to survive so the fill actually happens
+    out = clean(df, {"fillna": "nan"})
+    assert out["Age"].isna().sum() == 0
+    assert out["Age"].iloc[1] == "nan"
+
+
 def test_smart_fill_numeric_uses_median():
     df = pd.read_csv(io.StringIO("Age,City\n30,Irvine\n,Newport\n50,Irvine\n"))
     out = clean(df, {"smart_fill": True})

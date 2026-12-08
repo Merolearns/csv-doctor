@@ -99,7 +99,12 @@ def _coerce(value):
     """Turn a CLI string into int/float when it looks like one, else keep it."""
     for cast in (int, float):
         try:
-            return cast(value)
+            result = cast(value)
         except (ValueError, TypeError):
             continue
+        # float("nan") parses, but filling with NaN fills nothing —
+        # keep the literal string so --fillna nan writes "nan"
+        if isinstance(result, float) and pd.isna(result):
+            return value
+        return result
     return value
