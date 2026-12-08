@@ -29,7 +29,9 @@ def render_report(profile):
             lines.append("| value | count |")
             lines.append("|---|---|")
             for value, count in col["top_values"]:
-                lines.append(f"| {value} | {count} |")
+                # A pipe or newline in the value would break the table row.
+                safe = value.replace("|", "\\|").replace("\r", " ").replace("\n", " ")
+                lines.append(f"| {safe} | {count} |")
             lines.append("")
 
         outliers = col["outliers"]
