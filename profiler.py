@@ -1,6 +1,6 @@
 """Profiling logic for csv-doctor.
 
-load_csv() reads a CSV (comma, semicolon, or tab separated). profile_csv()
+load_csv() reads a CSV (comma, semicolon, tab, or pipe separated). profile_csv()
 returns a plain-dict summary: shape, duplicates, and per-column stats. Dicts on purpose — easy to dump to JSON later or hand to
 the report renderer without dragging pandas along.
 """
@@ -31,13 +31,20 @@ def load_csv(source):
 
     Read as comma-separated first. Only if that gives one column whose name
     contains ';' or a tab, re-read with delimiter sniffing — sniffing a
-    genuinely single-column file directly mis-splits it.
+    genuinely single-column file directly mis-splits it. A '|' header (with
+    no ';' or tab) re-reads with an explicit '|', since the sniffer garbles
+    quoted fields that contain a pipe.
     """
     df = pd.read_csv(source)
-    if len(df.columns) == 1 and any(d in str(df.columns[0]) for d in ";\t"):
-        if hasattr(source, "seek"):
-            source.seek(0)
-        df = pd.read_csv(source, sep=None, engine="python")
+    if len(df.columns) == 1:
+        sep = _sep_for_header(df.columns[0])
+        if sep != ",":
+            if hasattr(source, "seek"):
+                source.seek(0)
+            if sep is None:
+                df = pd.read_csv(source, sep=None, engine="python")
+            else:
+                df = pd.read_csv(source, sep=sep)
     return df
 
 
@@ -76,8 +83,18 @@ def _is_path(source):
 def _sniff_sep(path):
     """Delimiter for a path, using the same rule as load_csv()."""
     head = pd.read_csv(path, nrows=0)
-    if len(head.columns) == 1 and any(d in str(head.columns[0]) for d in ";\t"):
+    if len(head.columns) == 1:
+        return _sep_for_header(head.columns[0])
+    return ","
+
+
+def _sep_for_header(name):
+    """Delimiter implied by a lone comma-read header; None means sniff."""
+    name = str(name)
+    if any(d in name for d in ";\t"):
         return None  # let the python engine sniff it
+    if "|" in name:
+        return "|"
     return ","
 
 
@@ -137,6 +154,8 @@ def _profile_csv_chunked(source, top_n, path):
     kwargs = {"chunksize": CHUNK_ROWS}
     if sep is None:
         kwargs.update({"sep": None, "engine": "python"})
+    elif sep != ",":
+        kwargs["sep"] = sep
 
     columns = None
     counts, nulls = {}, {}

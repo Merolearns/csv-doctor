@@ -110,6 +110,20 @@ def test_semicolon_separated(tmp_path):
     assert _names(path) == ["name", "age"]
 
 
+def test_pipe_separated(tmp_path):
+    path = tmp_path / "pipe.csv"
+    path.write_text("name|age\nAlice|30\nBob|25\n")
+    assert _names(path) == ["name", "age"]
+
+
+def test_quoted_field_containing_pipe(tmp_path):
+    path = tmp_path / "pipe.csv"
+    path.write_text('name|note\nAlice|"x|y"\n')
+    p = profile_csv(path)
+    assert [c["name"] for c in p["columns"]] == ["name", "note"]
+    assert _col(p, "note")["top_values"][0] == ("x|y", 1)
+
+
 def test_tab_separated(tmp_path):
     path = tmp_path / "tabs.tsv"
     path.write_text("name\tage\nAlice\t30\nBob\t25\n")
@@ -156,6 +170,18 @@ def test_chunked_semicolon_separated(tmp_path, monkeypatch):
 
     path = tmp_path / "semi.csv"
     path.write_text("name;age\nAlice;30\nBob;25\nAlice;30\n")
+    monkeypatch.setattr(profiler, "CHUNK_ROWS", 2)
+    p = profile_csv(path)
+    assert p["n_rows"] == 3
+    assert p["duplicate_rows"] == 1
+    assert [c["name"] for c in p["columns"]] == ["name", "age"]
+
+
+def test_chunked_pipe_separated(tmp_path, monkeypatch):
+    import profiler
+
+    path = tmp_path / "pipe.csv"
+    path.write_text("name|age\nAlice|30\nBob|25\nAlice|30\n")
     monkeypatch.setattr(profiler, "CHUNK_ROWS", 2)
     p = profile_csv(path)
     assert p["n_rows"] == 3
