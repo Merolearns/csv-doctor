@@ -45,6 +45,18 @@ def load_csv(source):
                 df = pd.read_csv(source, sep=None, engine="python")
             else:
                 df = pd.read_csv(source, sep=sep)
+    return _reject_shifted(df)
+
+
+def _reject_shifted(df):
+    # Every row one field wider than the header: pandas doesn't raise,
+    # it silently makes the first field the index and shifts every
+    # column, so cleaning would drop that field for good. Without
+    # index_col a non-RangeIndex only comes from that shift. Raise the
+    # same ParserError a mixed ragged file gets, so callers' existing
+    # "couldn't parse" handling covers it.
+    if not isinstance(df.index, pd.RangeIndex):
+        raise pd.errors.ParserError("rows have more fields than the header")
     return df
 
 
@@ -163,6 +175,7 @@ def _profile_csv_chunked(source, top_n, path):
     seen_rows, duplicates = set(), 0
 
     for chunk in pd.read_csv(source, **kwargs):
+        _reject_shifted(chunk)
         if columns is None:
             columns = list(chunk.columns)
             for col in columns:

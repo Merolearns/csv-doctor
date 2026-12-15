@@ -226,3 +226,20 @@ def test_chunked_mixed_type_column_matches_in_memory(tmp_path, monkeypatch):
     assert chunked == whole
     assert chunked["duplicate_rows"] == 2
     assert chunked["columns"][0]["n_unique"] == 3
+
+
+def test_uniformly_ragged_rows_are_rejected_not_shifted(tmp_path):
+    # every row one field wider than the header: pandas used to promote
+    # the first field to the index instead of raising, so the profile
+    # showed shifted columns and clean dropped the first field entirely
+    from profiler import load_csv
+
+    for text in ("name,age\nAlice,30,extra1\nBob,25,extra2\n",
+                 "name;age\nAlice;30;extra1\nBob;25;extra2\n",
+                 "name|age\nAlice|30|extra1\nBob|25|extra2\n"):
+        path = tmp_path / "ragged.csv"
+        path.write_text(text)
+        with pytest.raises(pd.errors.ParserError):
+            load_csv(path)
+        with pytest.raises(pd.errors.ParserError):
+            profile_csv(path)  # the chunked path too
