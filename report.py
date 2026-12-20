@@ -2,7 +2,11 @@
 
 
 def render_report(profile):
-    source = profile["path"] or "data"
+    # The source sits inside a code span and column names become
+    # headings — a backtick in the filename would close the span, and
+    # a newline in either would inject a new heading into the report.
+    source = (profile["path"] or "data").replace("`", "'")
+    source = source.replace("\r", " ").replace("\n", " ")
     lines = [
         f"# csv-doctor profile: `{source}`",
         "",
@@ -17,7 +21,8 @@ def render_report(profile):
     ]
 
     for col in profile["columns"]:
-        lines.append(f"### {col['name']}")
+        col_name = col["name"].replace("\r", " ").replace("\n", " ")
+        lines.append(f"### {col_name}")
         lines.append("")
         lines.append(f"- Inferred type: `{col['inferred_type']}`")
         lines.append(f"- Null: {col['null_pct']}%")
