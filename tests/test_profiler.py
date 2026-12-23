@@ -228,6 +228,22 @@ def test_chunked_mixed_type_column_matches_in_memory(tmp_path, monkeypatch):
     assert chunked["columns"][0]["n_unique"] == 3
 
 
+def test_chunked_int_column_with_nulls_only_in_other_chunks(tmp_path, monkeypatch):
+    # an integer column whose missing values all fall in their own
+    # chunk: no chunk ever produced a float key, so the top value
+    # rendered "1" where the whole-file (float64) profile says "1.0"
+    import profiler
+
+    path = tmp_path / "sparse.csv"
+    path.write_text("a,b\nx,\nx,\ny,1\n")
+    monkeypatch.setattr(profiler, "CHUNK_ROWS", 2)
+    chunked = profile_csv(path)
+    whole = profile_csv(pd.read_csv(path), path=str(path))
+    assert chunked == whole
+    col_b = next(c for c in chunked["columns"] if c["name"] == "b")
+    assert col_b["top_values"] == [("1.0", 1)]
+
+
 def test_uniformly_ragged_rows_are_rejected_not_shifted(tmp_path):
     # every row one field wider than the header: pandas used to promote
     # the first field to the index instead of raising, so the profile

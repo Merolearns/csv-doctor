@@ -256,6 +256,13 @@ def _profile_column_from_counts(counts, null_count, n_rows, top_n, name):
     for key, value in zip(counts.keys(), distinct.tolist()):
         normed[value] += counts[key]
     counts = normed
+    if null_count and counts and all(type(k) is int for k in counts):
+        # pandas reads an integer column with any missing value as
+        # float64 whole-file, but a chunk holding only non-null rows
+        # reads as int64 — and the NaN-only chunks contribute no keys
+        # for the Series above to coerce against. Promote the int keys
+        # so top values render "1.0", matching the in-memory profile.
+        counts = Counter({float(k): v for k, v in counts.items()})
     inferred = infer_type(distinct)
     top = None
     if n_unique <= LOW_CARDINALITY_CUTOFF:
