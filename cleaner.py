@@ -4,6 +4,8 @@ Each op is a small function on a DataFrame. clean() chains the requested ones
 in a fixed order: strip -> lower -> smart_fill -> dropna -> fillna -> dedupe.
 """
 
+import math
+
 import pandas as pd
 
 
@@ -103,8 +105,10 @@ def _coerce(value):
         except (ValueError, TypeError):
             continue
         # float("nan") parses, but filling with NaN fills nothing —
-        # keep the literal string so --fillna nan writes "nan"
-        if isinstance(result, float) and pd.isna(result):
+        # keep the literal string so --fillna nan writes "nan". Same
+        # for inf/-inf: filling missing values with infinity is never
+        # the intent, so --fillna inf writes the text "inf" instead.
+        if isinstance(result, float) and not math.isfinite(result):
             return value
         return result
     return value
