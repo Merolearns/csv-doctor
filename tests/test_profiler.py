@@ -1,9 +1,11 @@
 """Tests for profiler.py — one small inline CSV via the tmp_path fixture."""
 
+import io
+
 import pandas as pd
 import pytest
 
-from profiler import profile_csv, infer_type
+from profiler import profile_csv, infer_type, load_csv
 
 SAMPLE = """name,age,city,score,active,joined
 Alice,30,Irvine,95.5,yes,2024-01-15
@@ -130,6 +132,23 @@ def test_tab_separated(tmp_path):
     assert _names(path) == ["name", "age"]
 
 
+@pytest.mark.parametrize("sep", [";", "\t", "|"])
+def test_commas_in_later_rows_do_not_change_the_delimiter(tmp_path, sep):
+    text = f"name{sep}note\nAlice{sep}plain\nBob{sep}one, two\n"
+    path = tmp_path / "notes.csv"
+    path.write_text(text)
+    expected = pd.DataFrame({"name": ["Alice", "Bob"], "note": ["plain", "one, two"]})
+    for source in (path, io.StringIO(text), io.BytesIO(text.encode())):
+        pd.testing.assert_frame_equal(load_csv(source), expected)
+    assert profile_csv(path) == profile_csv(expected, path=str(path))
+
+
+def test_header_probe_rewinds_to_the_original_stream_position():
+    source = io.StringIO("skip\nname;note\nAlice;plain\nBob;one, two\n")
+    source.readline()
+    assert load_csv(source)["note"].tolist() == ["plain", "one, two"]
+
+
 def test_single_column_stays_single(tmp_path):
     # sniffing this directly would split on a letter; it must stay one column
     path = tmp_path / "one.csv"
@@ -248,8 +267,6 @@ def test_uniformly_ragged_rows_are_rejected_not_shifted(tmp_path):
     # every row one field wider than the header: pandas used to promote
     # the first field to the index instead of raising, so the profile
     # showed shifted columns and clean dropped the first field entirely
-    from profiler import load_csv
-
     for text in ("name,age\nAlice,30,extra1\nBob,25,extra2\n",
                  "name;age\nAlice;30;extra1\nBob;25;extra2\n",
                  "name|age\nAlice|30|extra1\nBob|25|extra2\n"):
