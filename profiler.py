@@ -29,23 +29,21 @@ _NAN = object()
 def load_csv(source):
     """Read a CSV path or file-like object into a DataFrame.
 
-    Read as comma-separated first. Only if that gives one column whose name
-    contains ';' or a tab, re-read with delimiter sniffing — sniffing a
-    genuinely single-column file directly mis-splits it. A '|' header (with
-    no ';' or tab) re-reads with an explicit '|', since the sniffer garbles
-    quoted fields that contain a pipe.
+    Choose the delimiter from the header before parsing data rows.
+    Commas in a semicolon-, tab- or pipe-delimited file are data.
     """
-    df = pd.read_csv(source)
-    if len(df.columns) == 1:
-        sep = _sep_for_header(df.columns[0])
-        if sep != ",":
-            if hasattr(source, "seek"):
-                source.seek(0)
-            if sep is None:
-                df = pd.read_csv(source, sep=None, engine="python")
-            else:
-                df = pd.read_csv(source, sep=sep)
-    return _reject_shifted(df)
+    if _is_path(source):
+        options = _read_options(source)
+    elif getattr(source, "seekable", lambda: False)():
+        start = source.tell()
+        try:
+            options = _read_options(source)
+        finally:
+            source.seek(start)
+    else:
+        # A one-pass comma stream can't be rewound after probing the header.
+        options = {}
+    return _reject_shifted(pd.read_csv(source, **options))
 
 
 def _reject_shifted(df):
@@ -92,12 +90,15 @@ def _is_path(source):
     return isinstance(source, (str, os.PathLike))
 
 
-def _sniff_sep(path):
-    """Delimiter for a path, using the same rule as load_csv()."""
-    head = pd.read_csv(path, nrows=0)
-    if len(head.columns) == 1:
-        return _sep_for_header(head.columns[0])
-    return ","
+def _read_options(source):
+    """Use the same header probe for whole-file and chunked reads."""
+    head = pd.read_csv(source, nrows=0)
+    if len(head.columns) != 1:
+        return {}
+    sep = _sep_for_header(head.columns[0])
+    if sep is None:
+        return {"sep": None, "engine": "python"}
+    return {"sep": sep}
 
 
 def _sep_for_header(name):
@@ -162,19 +163,14 @@ def _profile_csv_chunked(source, top_n, path):
     nearly every value is different (like an ID column) still keeps
     one entry per distinct value.
     """
-    sep = _sniff_sep(source)
-    kwargs = {"chunksize": CHUNK_ROWS}
-    if sep is None:
-        kwargs.update({"sep": None, "engine": "python"})
-    elif sep != ",":
-        kwargs["sep"] = sep
+    kwargs = _read_options(source)
 
     columns = None
     counts, nulls = {}, {}
     n_rows = 0
     seen_rows, duplicates = set(), 0
 
-    for chunk in pd.read_csv(source, **kwargs):
+    for chunk in pd.read_csv(source, chunksize=CHUNK_ROWS, **kwargs):
         _reject_shifted(chunk)
         if columns is None:
             columns = list(chunk.columns)

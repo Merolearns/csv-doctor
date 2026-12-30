@@ -173,6 +173,13 @@ def test_profile_semicolon_upload_shows_two_columns(client):
     assert "<th>name</th>" in html and "<th>age</th>" in html
 
 
+def test_semicolon_upload_keeps_commas_in_addresses(client):
+    data = b"name;address\nAlice;Irvine\nBob;Paris, France\n"
+    resp = client.post("/profile", data={"csv": (io.BytesIO(data), "addresses.csv")})
+    assert resp.status_code == 200
+    assert b"<td>Paris, France</td>" in resp.data
+
+
 def test_report_download_filename_is_quoted(client):
     # the report route built Content-Disposition by hand, so an upload
     # named "report;final.csv" produced filename=report;final_... —
