@@ -99,6 +99,13 @@ def smart_fill(df):
 
 def _coerce(value):
     """Turn a CLI string into int/float when it looks like one, else keep it."""
+    # int()/float() also accept underscores ("1_0" -> 10) and non-ASCII
+    # digits ("١٢" -> 12), so a typo'd or pasted --fillna value silently
+    # filled a different number than the one typed. Only a plain ASCII
+    # numeric string counts as a number here; the rest stays literal
+    # text, like "nan"/"inf" below.
+    if isinstance(value, str) and ("_" in value or not value.isascii()):
+        return value
     for cast in (int, float):
         try:
             result = cast(value)

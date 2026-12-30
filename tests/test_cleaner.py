@@ -59,6 +59,16 @@ def test_fillna_inf_string_fills_as_text(df):
     assert out["Age"].iloc[1] == "inf"
 
 
+def test_fillna_underscore_and_non_ascii_digits_stay_text(df):
+    # int()/float() accept "1_0" as 10 and non-ASCII digits like "١٢"
+    # as 12, so a typo'd or pasted fill value used to fill a different
+    # number than the one typed — those forms stay literal text
+    for raw in ("1_0", "١٢", "１２"):
+        out = clean(df, {"fillna": raw})
+        assert out["Age"].isna().sum() == 0
+        assert out["Age"].iloc[1] == raw
+
+
 def test_smart_fill_numeric_uses_median():
     df = pd.read_csv(io.StringIO("Age,City\n30,Irvine\n,Newport\n50,Irvine\n"))
     out = clean(df, {"smart_fill": True})
